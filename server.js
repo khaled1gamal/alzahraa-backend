@@ -1,30 +1,104 @@
-
-
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
-const dotenv = require("dotenv");
+const helmet = require("helmet");
+const { rateLimit } = require("express-rate-limit");
 const deleteImagesRoute = require("./routes/deleteImages");
+const cloudinaryUploadRoute = require("./routes/cloudinaryUpload");
 
-// ✅ تحميل المتغيرات من `.env`
-dotenv.config({
-  cloud_name: process.env.CLOUD_NAME,
-  api_key: process.env.CLOUD_API_KEY,
-  api_secret: process.env.CLOUD_API_SECRET,
-});
-
-// ✅ إنشاء التطبيق Express
 const app = express();
 const PORT = process.env.PORT || 5001;
 
-// ✅ إعداد الـ Middleware
-app.use(cors()); // حل مشكلة CORS للسماح بطلبات من الواجهة الأمامية
-app.use(express.json()); // السماح بقراءة بيانات JSON
+// Required behind Vercel/reverse proxies so express-rate-limit identifies client IPs safely
+app.set("trust proxy", 1);
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://alzahraa-optics.web.app",
+  "https://alzahraa-optics.firebaseapp.com",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+];
+
+const extraAllowedOrigins = (process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const allowedOriginsSet = new Set([
+  ...DEFAULT_ALLOWED_ORIGINS,
+  ...extraAllowedOrigins,
+]);
+
+// ✅ رؤوس الأمان HTTP
+app.use(helmet());
+
+// ✅ قائمة صريحة بالنطاقات المسموح بها (الإنتاج والتطوير المحلي فقط)
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOriginsSet.has(origin)) {
+        return callback(null, true);
+      }
+      const corsError = new Error("Origin not allowed by CORS");
+      corsError.statusCode = 403;
+      return callback(corsError);
+    },
+    methods: ["GET", "POST", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  })
+);
+
+// ✅ حد أقصى صغير لحجم جسم طلب JSON
+app.use(express.json({ limit: "100kb" }));
+
+// ✅ تحديد معدل الطلبات للمسارات العامة والحساسة
+const generalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.RATE_LIMIT_GENERAL_MAX) || 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "تم تجاوز الحد المسموح من الطلبات، يرجى المحاولة لاحقاً" },
+});
+
+const sensitiveLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.RATE_LIMIT_SENSITIVE_MAX) || 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "تم تجاوز الحد المسموح من طلبات الإدارة، يرجى المحاولة لاحقاً" },
+});
+
+app.use(generalLimiter);
+app.use("/sign-upload", sensitiveLimiter);
+app.use("/delete-images", sensitiveLimiter);
+
+// ✅ فحص حالة الخادم دون كشف أي إعدادات
+app.get("/health", (_req, res) => {
+  res.json({ ok: true });
+});
 
 // ✅ استخدام المسارات
 app.use("/", deleteImagesRoute);
+app.use("/", cloudinaryUploadRoute);
 
-// ✅ تشغيل السيرفر
-app.listen(PORT, () => {
-  console.log(`🚀 الخادم يعمل على http://localhost:${PORT}`);
+// ✅ معالج أخطاء آمن يمنع تسريب تفاصيل الخادم
+app.use((err, _req, res, _next) => {
+  if (err?.type === "entity.too.large") {
+    return res.status(413).json({ error: "حجم البيانات المرسلة يتجاوز الحد المسموح (100kb)" });
+  }
+  if (err?.type === "entity.parse.failed") {
+    return res.status(400).json({ error: "تنسيق بيانات JSON غير صالح" });
+  }
+  if (err?.statusCode === 403) {
+    return res.status(403).json({ error: "غير مصرح لهذا النطاق بالوصول" });
+  }
+  return res.status(500).json({ error: "حدث خطأ غير متوقع في الخادم" });
 });
+
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`🚀 الخادم يعمل على http://localhost:${PORT}`);
+  });
+}
+
+module.exports = app;
