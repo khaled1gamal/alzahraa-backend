@@ -17,6 +17,8 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "https://alzahraa-optics.firebaseapp.com",
   "http://localhost:3000",
   "http://127.0.0.1:3000",
+  "http://localhost:5000",
+  "http://127.0.0.1:5000",
 ];
 
 const extraAllowedOrigins = (process.env.ALLOWED_ORIGINS || "")
@@ -29,22 +31,27 @@ const allowedOriginsSet = new Set([
   ...extraAllowedOrigins,
 ]);
 
-// ✅ رؤوس الأمان HTTP
-app.use(helmet());
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin || allowedOriginsSet.has(origin)) {
+      return callback(null, true);
+    }
+    const corsError = new Error("Origin not allowed by CORS");
+    corsError.statusCode = 403;
+    return callback(corsError);
+  },
+  methods: ["GET", "POST", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  optionsSuccessStatus: 204,
+};
 
 // ✅ قائمة صريحة بالنطاقات المسموح بها (الإنتاج والتطوير المحلي فقط)
+app.use(cors(corsOptions));
+
+// ✅ رؤوس الأمان HTTP
 app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOriginsSet.has(origin)) {
-        return callback(null, true);
-      }
-      const corsError = new Error("Origin not allowed by CORS");
-      corsError.statusCode = 403;
-      return callback(corsError);
-    },
-    methods: ["GET", "POST", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
   })
 );
 
@@ -57,6 +64,7 @@ const generalLimiter = rateLimit({
   max: Number(process.env.RATE_LIMIT_GENERAL_MAX) || 100,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => req.method === "OPTIONS",
   message: { error: "تم تجاوز الحد المسموح من الطلبات، يرجى المحاولة لاحقاً" },
 });
 
@@ -65,6 +73,7 @@ const sensitiveLimiter = rateLimit({
   max: Number(process.env.RATE_LIMIT_SENSITIVE_MAX) || 30,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => req.method === "OPTIONS",
   message: { error: "تم تجاوز الحد المسموح من طلبات الإدارة، يرجى المحاولة لاحقاً" },
 });
 

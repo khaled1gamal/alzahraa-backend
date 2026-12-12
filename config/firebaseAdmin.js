@@ -1,7 +1,39 @@
-const admin = require("firebase-admin");
+const {
+  initializeApp,
+  getApp,
+  getApps,
+  cert,
+  applicationDefault,
+} = require("firebase-admin/app");
+const { getAuth: getFirebaseAuth } = require("firebase-admin/auth");
+const { getFirestore: getFirebaseFirestore } = require("firebase-admin/firestore");
 
-const normalizePrivateKey = (key) =>
-  typeof key === "string" ? key.replace(/\\n/g, "\n").trim() : "";
+const stripSurroundingQuotes = (val) => {
+  if (typeof val !== "string") return "";
+  const trimmed = val.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+};
+
+const normalizePrivateKey = (key) => {
+  const unquoted = stripSurroundingQuotes(key);
+  return unquoted
+    .replace(/\\r\\n/g, "\n")
+    .replace(/\\n/g, "\n")
+    .replace(/\r\n/g, "\n")
+    .trim();
+};
+
+const createConfigError = (message) => {
+  const err = new Error(message);
+  err.code = "SERVER_CONFIG_ERROR";
+  return err;
+};
 
 /**
  * Builds Firebase Admin credential exclusively from environment variables.
@@ -9,13 +41,15 @@ const normalizePrivateKey = (key) =>
  * FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY variables.
  */
 const buildCredentialFromEnv = () => {
-  const serviceAccountRaw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  const serviceAccountRaw = stripSurroundingQuotes(
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+  );
   if (serviceAccountRaw) {
     let parsed;
     try {
       parsed = JSON.parse(serviceAccountRaw);
     } catch (_err) {
-      throw new Error("تنسيق FIREBASE_SERVICE_ACCOUNT_JSON غير صالح");
+      throw createConfigError("تنسيق FIREBASE_SERVICE_ACCOUNT_JSON غير صالح");
     }
 
     if (parsed.private_key) {
@@ -23,57 +57,67 @@ const buildCredentialFromEnv = () => {
     }
 
     if (!parsed.project_id || !parsed.client_email || !parsed.private_key) {
-      throw new Error("بيانات حساب خدمة Firebase غير مكتملة");
+      throw createConfigError("بيانات حساب خدمة Firebase غير مكتملة");
     }
 
-    return {
-      credential: admin.credential.cert(parsed),
-      projectId: parsed.project_id,
-    };
+    try {
+      return {
+        credential: cert(parsed),
+        projectId: parsed.project_id,
+      };
+    } catch (err) {
+      throw createConfigError(
+        `تعذر قراءة مفتاح حساب خدمة Firebase: ${err.message}`
+      );
+    }
   }
 
-  const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
-  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
+  const projectId = stripSurroundingQuotes(process.env.FIREBASE_PROJECT_ID);
+  const clientEmail = stripSurroundingQuotes(process.env.FIREBASE_CLIENT_EMAIL);
   const privateKey = normalizePrivateKey(process.env.FIREBASE_PRIVATE_KEY);
 
   if (projectId && clientEmail && privateKey) {
-    return {
-      credential: admin.credential.cert({
+    try {
+      return {
+        credential: cert({
+          projectId,
+          clientEmail,
+          privateKey,
+        }),
         projectId,
-        clientEmail,
-        privateKey,
-      }),
-      projectId,
-    };
+      };
+    } catch (err) {
+      throw createConfigError(`تعذر قراءة مفتاح Firebase الخاص: ${err.message}`);
+    }
   }
 
   if (process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()) {
     return {
-      credential: admin.credential.applicationDefault(),
+      credential: applicationDefault(),
       projectId: projectId || undefined,
     };
   }
 
-  throw new Error("إعدادات Firebase Admin غير مكتملة في متغيرات البيئة");
+  throw createConfigError("إعدادات Firebase Admin غير مكتملة في متغيرات البيئة");
 };
 
 /**
  * Returns the initialized singleton Firebase Admin app instance.
  */
 const getFirebaseAdmin = () => {
-  if (admin.apps.length > 0) {
-    return admin.app();
+  if (getApps().length > 0) {
+    return getApp();
   }
 
   const { credential, projectId } = buildCredentialFromEnv();
-  return admin.initializeApp({
+  return initializeApp({
     credential,
     ...(projectId ? { projectId } : {}),
   });
 };
 
-const getAuth = () => admin.auth(getFirebaseAdmin());
-const getFirestore = () => admin.firestore(getFirebaseAdmin());
+const getAuth = () => getFirebaseAuth(getFirebaseAdmin());
+const getFirestore = () => getFirebaseFirestore(getFirebaseAdmin());
 
 module.exports = {
   getFirebaseAdmin,
