@@ -40,13 +40,14 @@ const corsOptions = {
     corsError.statusCode = 403;
     return callback(corsError);
   },
-  methods: ["GET", "POST", "OPTIONS"],
+  methods: ["GET", "POST", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
   optionsSuccessStatus: 204,
 };
 
 // ✅ قائمة صريحة بالنطاقات المسموح بها (الإنتاج والتطوير المحلي فقط)
 app.use(cors(corsOptions));
+app.options("*", cors(corsOptions));
 
 // ✅ رؤوس الأمان HTTP
 app.use(

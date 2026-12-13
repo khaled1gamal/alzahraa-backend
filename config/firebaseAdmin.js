@@ -1,13 +1,3 @@
-const {
-  initializeApp,
-  getApp,
-  getApps,
-  cert,
-  applicationDefault,
-} = require("firebase-admin/app");
-const { getAuth: getFirebaseAuth } = require("firebase-admin/auth");
-const { getFirestore: getFirebaseFirestore } = require("firebase-admin/firestore");
-
 const stripSurroundingQuotes = (val) => {
   if (typeof val !== "string") return "";
   const trimmed = val.trim();
@@ -40,7 +30,7 @@ const createConfigError = (message) => {
  * Supports either FIREBASE_SERVICE_ACCOUNT_JSON or individual
  * FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY variables.
  */
-const buildCredentialFromEnv = () => {
+const buildCredentialFromEnv = (cert, applicationDefault) => {
   const serviceAccountRaw = stripSurroundingQuotes(
     process.env.FIREBASE_SERVICE_ACCOUNT_JSON
   );
@@ -103,21 +93,42 @@ const buildCredentialFromEnv = () => {
 
 /**
  * Returns the initialized singleton Firebase Admin app instance.
+ * Lazy-loads firebase-admin submodules so OPTIONS preflight never fails on cold start.
  */
 const getFirebaseAdmin = () => {
+  const {
+    initializeApp,
+    getApp,
+    getApps,
+    cert,
+    applicationDefault,
+  } = require("firebase-admin/app");
+
   if (getApps().length > 0) {
     return getApp();
   }
 
-  const { credential, projectId } = buildCredentialFromEnv();
+  const { credential, projectId } = buildCredentialFromEnv(
+    cert,
+    applicationDefault
+  );
   return initializeApp({
     credential,
     ...(projectId ? { projectId } : {}),
   });
 };
 
-const getAuth = () => getFirebaseAuth(getFirebaseAdmin());
-const getFirestore = () => getFirebaseFirestore(getFirebaseAdmin());
+const getAuth = () => {
+  const { getAuth: getFirebaseAuth } = require("firebase-admin/auth");
+  return getFirebaseAuth(getFirebaseAdmin());
+};
+
+const getFirestore = () => {
+  const {
+    getFirestore: getFirebaseFirestore,
+  } = require("firebase-admin/firestore");
+  return getFirebaseFirestore(getFirebaseAdmin());
+};
 
 module.exports = {
   getFirebaseAdmin,
