@@ -1,5 +1,17 @@
 const cloudinary = require("cloudinary").v2;
 
+const stripSurroundingQuotes = (val) => {
+  if (typeof val !== "string") return "";
+  const trimmed = val.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+};
+
 const ALLOWED_IMAGE_FORMATS = ["jpg", "png", "webp"];
 const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_FILE_SIZE_BYTES =
@@ -7,7 +19,7 @@ const MAX_FILE_SIZE_BYTES =
 const MAX_FILES_PER_UPLOAD =
   Number(process.env.CLOUDINARY_MAX_FILES) || 10;
 const BASE_UPLOAD_FOLDER = (
-  process.env.CLOUDINARY_UPLOAD_FOLDER || "alzahraa-store"
+  stripSurroundingQuotes(process.env.CLOUDINARY_UPLOAD_FOLDER) || "alzahraa-store"
 ).replace(/^\/+|\/+$/g, "");
 
 /**
@@ -15,9 +27,9 @@ const BASE_UPLOAD_FOLDER = (
  * Never logs or exposes API secrets.
  */
 const getConfiguredCloudinary = () => {
-  const cloudName = process.env.CLOUD_NAME?.trim();
-  const apiKey = process.env.CLOUD_API_KEY?.trim();
-  const apiSecret = process.env.CLOUD_API_SECRET?.trim();
+  const cloudName = stripSurroundingQuotes(process.env.CLOUD_NAME);
+  const apiKey = stripSurroundingQuotes(process.env.CLOUD_API_KEY);
+  const apiSecret = stripSurroundingQuotes(process.env.CLOUD_API_SECRET);
 
   if (!cloudName || !apiKey || !apiSecret) {
     throw new Error("إعدادات Cloudinary غير مكتملة على الخادم");

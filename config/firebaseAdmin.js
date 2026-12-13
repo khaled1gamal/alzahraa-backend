@@ -130,8 +130,27 @@ const getFirestore = () => {
   return getFirebaseFirestore(getFirebaseAdmin());
 };
 
+const getFirestoreRestContext = async () => {
+  const app = getFirebaseAdmin();
+  const projectId =
+    app.options?.projectId ||
+    stripSurroundingQuotes(process.env.FIREBASE_PROJECT_ID) ||
+    "alzahraa-optics";
+
+  const tokenResult = await app.options.credential.getAccessToken();
+  if (!tokenResult?.access_token) {
+    throw createConfigError("تعذر الحصول على رمز وصول Firebase Admin");
+  }
+
+  return {
+    projectId,
+    accessToken: tokenResult.access_token,
+  };
+};
+
 module.exports = {
   getFirebaseAdmin,
   getAuth,
   getFirestore,
+  getFirestoreRestContext,
 };
