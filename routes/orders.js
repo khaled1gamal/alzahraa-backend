@@ -143,6 +143,85 @@ const calculateCouponDiscount = ({ coupon, subtotal, items, today }) => {
   return toMoney(Math.min(discount, subtotal));
 };
 
+router.post("/orders/quote", requireUser, async (req, res, next) => {
+  try {
+    const itemsRequest = normaliseItems(req.body?.items);
+    const promoCode = normalizeCode(req.body?.promoCode);
+    const db = getFirestore();
+    const productSnapshots = await Promise.all(
+      itemsRequest.map(({ productId }) => db.collection("products").doc(productId).get())
+    );
+
+    const orderItems = productSnapshots.map((productSnapshot, index) => {
+      const requested = itemsRequest[index];
+      if (!productSnapshot.exists) {
+        throw orderError(409, "PRODUCT_UNAVAILABLE", "أحد المنتجات لم يعد متاحاً", {
+          product: { id: requested.productId, name: "", availableQuantity: 0, requestedQuantity: requested.quantity },
+        });
+      }
+
+      const product = productSnapshot.data();
+      const availableQuantity = Number(product.quantity);
+      const price = Number(product.price);
+      if (!Number.isSafeInteger(availableQuantity) || availableQuantity < requested.quantity) {
+        throw orderError(409, "OUT_OF_STOCK", "الكمية المطلوبة لم تعد متاحة", {
+          product: {
+            id: requested.productId,
+            name: valueOrEmpty(product.name, 200),
+            availableQuantity: Number.isSafeInteger(availableQuantity) ? Math.max(availableQuantity, 0) : 0,
+            requestedQuantity: requested.quantity,
+          },
+        });
+      }
+      if (!Number.isFinite(price) || price < 0) {
+        throw orderError(409, "PRODUCT_UNAVAILABLE", "أحد المنتجات لم يعد متاحاً", {
+          product: { id: requested.productId, name: valueOrEmpty(product.name, 200), availableQuantity, requestedQuantity: requested.quantity },
+        });
+      }
+
+      return {
+        id: productSnapshot.id,
+        name: valueOrEmpty(product.name, 200),
+        price: toMoney(price),
+        quantity: requested.quantity,
+      };
+    });
+
+    const subtotal = toMoney(orderItems.reduce((sum, item) => sum + item.price * item.quantity, 0));
+    let discount = 0;
+    let coupon = null;
+    if (promoCode) {
+      const couponSnapshot = await db.collection("coupons").where("code", "==", promoCode).limit(1).get();
+      if (couponSnapshot.empty) {
+        throw orderError(400, "INVALID_COUPON", "كود الخصم غير صالح");
+      }
+      const couponData = couponSnapshot.docs[0].data();
+      discount = calculateCouponDiscount({
+        coupon: couponData,
+        subtotal,
+        items: orderItems,
+        today: new Date().toISOString().slice(0, 10),
+      });
+      coupon = {
+        code: promoCode,
+        discountType: couponData.discountType,
+        discountValue: Number(couponData.discountValue),
+      };
+    }
+
+    return res.json({ quote: { subtotal, discount, coupon } });
+  } catch (error) {
+    if (error?.status && error?.code) {
+      return res.status(error.status).json({
+        error: error.message,
+        code: error.code,
+        ...error.details,
+      });
+    }
+    return next(error);
+  }
+});
+
 router.post("/orders", requireUser, async (req, res, next) => {
   try {
     const itemsRequest = normaliseItems(req.body?.items);
