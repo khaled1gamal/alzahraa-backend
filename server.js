@@ -5,6 +5,7 @@ const helmet = require("helmet");
 const { rateLimit } = require("express-rate-limit");
 const deleteImagesRoute = require("./routes/deleteImages");
 const cloudinaryUploadRoute = require("./routes/cloudinaryUpload");
+const ordersRoute = require("./routes/orders");
 
 const app = express();
 const PORT = process.env.PORT || 5001;
@@ -78,9 +79,19 @@ const sensitiveLimiter = rateLimit({
   message: { error: "تم تجاوز الحد المسموح من طلبات الإدارة، يرجى المحاولة لاحقاً" },
 });
 
+const orderLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.RATE_LIMIT_ORDER_MAX) || 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.method === "OPTIONS",
+  message: { error: "تم تجاوز الحد المسموح من محاولات إنشاء الطلبات، يرجى المحاولة لاحقاً" },
+});
+
 app.use(generalLimiter);
 app.use("/sign-upload", sensitiveLimiter);
 app.use("/delete-images", sensitiveLimiter);
+app.use("/orders", orderLimiter);
 
 // ✅ فحص حالة الخادم دون كشف أي إعدادات
 app.get("/health", (_req, res) => {
@@ -90,6 +101,7 @@ app.get("/health", (_req, res) => {
 // ✅ استخدام المسارات
 app.use("/", deleteImagesRoute);
 app.use("/", cloudinaryUploadRoute);
+app.use("/", ordersRoute);
 
 // ✅ معالج أخطاء آمن يمنع تسريب تفاصيل الخادم
 app.use((err, _req, res, _next) => {
