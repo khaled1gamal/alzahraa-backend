@@ -6,14 +6,27 @@ const router = express.Router();
 
 const toSafeUser = (user) => ({
   uid: user.uid,
-  email: user.email || "",
+  email: typeof user.email === "string" ? user.email.trim() : "",
   displayName: user.displayName || "",
   isAdmin: user.customClaims?.admin === true,
   isOwner: user.customClaims?.owner === true,
   disabled: user.disabled === true,
 });
 
-router.get("/", requireOwner, async (_req, res, next) => {
+const hasEmailAndIsNotAnonymous = (user) => {
+  const hasEmail =
+    typeof user.email === "string" && user.email.trim() !== "";
+  const isAnonymous =
+    user.isAnonymous === true ||
+    (Array.isArray(user.providerData) &&
+      user.providerData.some(
+        (provider) => provider.providerId === "anonymous"
+      ));
+
+  return hasEmail && !isAnonymous;
+};
+
+router.get("/", requireOwner, async (req, res, next) => {
   try {
     const auth = getAuth();
     const users = [];
@@ -21,7 +34,10 @@ router.get("/", requireOwner, async (_req, res, next) => {
 
     do {
       const page = await auth.listUsers(1000, pageToken);
-      users.push(...page.users.map(toSafeUser));
+      const eligibleUsers = page.users
+        .filter(hasEmailAndIsNotAnonymous)
+        .map(toSafeUser);
+      users.push(...eligibleUsers);
       pageToken = page.pageToken;
     } while (pageToken);
 
